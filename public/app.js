@@ -8,7 +8,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const STORE = 'umPathfinder.v1';
 
 // ---------------- state ----------------
-const blank = () => ({ programs: [], interests: [], taken: [], transfer: [], planned: [], location: 'Montana', filters: {}, catalog: 'current' });
+const blank = () => ({ programs: [], interests: [], taken: [], transfer: [], planned: [], location: 'Montana', filters: {}, catalog: 'current', mode: 'ug', gradPlan: [] });
 let S = blank();
 try { S = Object.assign(blank(), JSON.parse(localStorage.getItem(STORE) || '{}')); } catch { /* storage unavailable */ }
 function save() { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch { /* ignore */ } }
@@ -20,6 +20,8 @@ const yearCache = new Map();
 const byCode = new Map(), byBase = new Map(), progById = new Map();
 const courseToProgs = new Map();   // base code -> [{prog, group}]
 let IDF = new Map(), VEC = new Map();
+const GRADC = new Map();      // graduate courses (500+), by code
+let GRAD = [];                // graduate programs (current catalog)
 let shown = 30;
 
 // ---------------- text utils ----------------
@@ -50,8 +52,9 @@ const typeLabel = t => ({ major: 'Major', minor: 'Minor', certificate: 'Certific
 // ---------------- catalog indexing ----------------
 function index() {
   const df = new Map();
+  GRADC.clear();
   for (const c of D.courses) {
-    if (c.level >= 500) continue;
+    if (c.level >= 500) { GRADC.set(c.code, c); continue; }   // graduate courses: kept apart from suggestions
     byCode.set(c.code, c);
     if (!byBase.has(c.base)) byBase.set(c.base, c);
     c._title = tokens(c.title); c._desc = tokens(c.desc);
@@ -60,16 +63,22 @@ function index() {
   }
   const N = byCode.size;
   for (const [t, n] of df) IDF.set(t, Math.log(N / n));
-  for (const c of byCode.values()) {
+  const vecOf = c => {
     const v = new Map();
     for (const t of c._title) v.set(t, (v.get(t) || 0) + 2);
     for (const t of c._desc) v.set(t, (v.get(t) || 0) + 1);
     let norm = 0;
     for (const [t, f] of v) { const w = (1 + Math.log(f)) * (IDF.get(t) || 0); v.set(t, w); norm += w * w; }
     VEC.set(c.code, { v, norm: Math.sqrt(norm) || 1 });
+  };
+  for (const c of byCode.values()) vecOf(c);
+  for (const c of GRADC.values()) {   // same word weights, so graduate and undergraduate courses compare fairly
+    c._title = tokens(c.title); c._desc = tokens(c.desc); c._lc = (c.title + ' ' + c.desc).toLowerCase();
+    vecOf(c);
   }
   UMSUBJ = new Set(D.courses.map(c => c.subject));
   indexPrograms(D.programs);
+  indexGrad();
 }
 // A program's key is its short name (the last part of its catalog address), which stays the same
 // across catalog years even when UM reorganizes colleges. A name used twice also keeps its folder.
@@ -503,7 +512,7 @@ const IDEAS = ['climate', 'games', 'data', 'storytelling', 'health', 'indigenous
 function renderAll() {
   save(); renderProfile();
   if (!D) return;           // catalog still loading; the rest renders once it arrives
-  renderSuggestions(); renderReqs(); renderMinors(); renderCareers(); renderWhy();
+  renderSuggestions(); renderReqs(); renderMinors(); renderCareers(); renderWhy(); renderGrad();
 }
 const wizardOpen = () => !$('wizard').hidden;
 function say(msg) { $(wizardOpen() ? 'wMsg' : 'profileMsg').textContent = msg; }
@@ -1002,6 +1011,21 @@ function planBlocks() {
     if (combos.length) { B.push({ t: 'h3', text: 'Roles that combine my areas' }); B.push({ t: 'list', items: combos.map(c => [{ text: c.roles.join(', '), bold: true }, { text: `: ${c.why}` }]) }); }
   }
 
+  // Graduate programs saved in Graduate study mode
+  const gps = (S.gradPlan || []).map(id => GRAD.find(p => p.id === id)).filter(Boolean);
+  if (gps.length) {
+    B.push({ t: 'h2', text: 'Graduate programs I’m considering' });
+    B.push({ t: 'p', text: 'Fit and foundation courses are estimates from the catalog and my courses. Admission requirements come from each program.' });
+    for (const gp of gps) {
+      const a = gradAnalysis(gp), f = FIT[a.fit];
+      B.push({ t: 'h3', text: `${gp.name} (${GRAD_TYPES[gp.type] || 'Graduate'}, ${gp.totalHours} credits)` });
+      B.push({ t: 'p', parts: [{ text: `${f.label}. `, bold: true }, { text: f.text + (a.core ? ` The closest UM undergraduate major is ${a.core.major.name}; I have ${a.core.have.length} of about ${a.core.need} of its core courses.` : '') }] });
+      B.push({ t: 'table', caption: 'Estimated timeline', head: ['Stage', 'Time'], rows: gradTimeline(gp, a) });
+      if (a.found.length) B.push({ t: 'p', parts: [{ text: 'Foundation courses to consider: ', bold: true }, { text: a.found.slice(0, 6).map(c => `${c.code} ${c.title}`).join('; ') + (a.found.length > 6 ? `; and ${a.found.length - 6} more` : '') }] });
+      B.push({ t: 'p', parts: [{ text: 'Official requirements', url: gp.url }] });
+    }
+  }
+
   // Next steps
   B.push({ t: 'h2', text: 'Next steps' });
   B.push({ t: 'list', items: [
@@ -1073,6 +1097,14 @@ document.addEventListener('click', e => {
     if (wizardOpen()) $(['wProg', 'wInt', 'wTaken'][wStep - 1]).focus();
   }
   else if (t.dataset.addprog) { const inp = $(t.dataset.for); addProgramId(t.dataset.addprog, inp); inp.focus(); }
+  else if (t.dataset.mode) setMode(t.dataset.mode);
+  else if (t.dataset.gopen) toggleGrad(t.dataset.gopen, t.getAttribute('aria-expanded') !== 'true');
+  else if (t.dataset.gplan) {
+    const id = t.dataset.gplan, g = S.gradPlan || (S.gradPlan = []);
+    S.gradPlan = g.includes(id) ? g.filter(x => x !== id) : [...g, id];
+    const gp = GRAD.find(p => p.id === id);
+    say(`${gp ? gp.name : 'Program'} ${S.gradPlan.includes(id) ? 'saved to' : 'removed from'} your plan.`); renderAll();
+  }
   else if (t.dataset.goyear) { $('catYear').scrollIntoView({ block: 'center' }); $('catYear').focus(); }
   else if (t.dataset.wizard) wizShow(+t.dataset.wizard);
   else if (t.dataset.toggle) toggleInterest(t.dataset.toggle);
@@ -1092,6 +1124,9 @@ $('fLevel').value = S.filters.level || 'all';
 updateFilterCount(); $('narrow').open = $('filterCount').textContent !== '';
 $('fLevel').onchange = () => { S.filters.level = $('fLevel').value; save(); renderSuggestions(); };
 $('moreBtn').onclick = () => { shown += 30; renderSuggestions(); };
+let gqTimer; $('gq').oninput = () => { clearTimeout(gqTimer); gqTimer = setTimeout(() => { gShown = 15; renderGrad(); }, 250); };
+$('gType').onchange = () => { gShown = 15; renderGrad(); };
+$('gMore').onclick = () => { gShown += 15; renderGrad(); };
 // Job links change only when the student presses the button (or Enter), with a confirmation.
 const locMsg = l => l ? `Job links now search ${l}.` : 'Job links now search everywhere.';
 function syncLoc() { $('loc').value = S.location || ''; $('locStatus').textContent = locMsg((S.location || '').trim()); }
@@ -1120,6 +1155,281 @@ $('importFile').onchange = async e => {
   catch { say('That file isn’t a Pathfinder plan.'); }
   e.target.value = '';
 };
+
+// ---------------- graduate study ----------------
+// How a student's undergraduate background lines up with UM graduate programs, and a realistic
+// picture of what getting there would take. Three kinds of evidence, labelled as such:
+//   catalog  — the program's required courses, credits, and any prerequisites a course lists;
+//   estimate — how much of the field's undergraduate core the student has (closest UM major);
+//   general  — how graduate admissions usually work (knowledge.js), with links to UM's Graduate School.
+const GRAD_TYPES = { masters: 'Master’s', doctoral: 'Doctoral', certificate: 'Graduate certificate', specialist: 'Specialist' };
+const GRAD_LOAD = 9, GRAD_PART = 6, UG_LOAD = 12;   // credits per semester: full-time graduate, part-time graduate, undergraduate
+const gradCourse = code => GRADC.get(normCode(code)) || findCourse(code);
+function indexGrad() {
+  GRAD = D.gradPrograms || [];
+  for (const p of GRAD) {
+    p.id = p.id.split('/').pop();
+    p._codes = new Set();
+    p.groups.forEach(g => g.courses.forEach(x => [x.code, ...x.or].forEach(c => p._codes.add(normCode(c)))));
+    const nums = String(p.totalHours || '').match(/\d+(\.\d+)?/g) || [];
+    p._hours = nums.length ? [parseFloat(nums[0]), parseFloat(nums[nums.length - 1])] : null;
+    p._subjects = new Map();
+    for (const c of p._codes) { const s = c.split(' ')[0]; p._subjects.set(s, (p._subjects.get(s) || 0) + 1); }
+    p._vec = new Map();
+    for (const c of p._codes) addVec(p._vec, normCode(c), 1);
+    p._norm = vnorm(p._vec);
+    p._culminating = [...new Set(p.groups.flatMap(g => [g.section, g.rule, ...g.courses.map(x => x.title || gradCourse(x.code)?.title || '')])
+      .join(' ').match(/thesis|dissertation|professional paper|capstone|portfolio|internship|practicum|comprehensive exam/gi) || [])]
+      .map(w => w.toLowerCase());
+  }
+}
+// The student's background as one text vector (taken courses, transfer equivalents; planned counts half).
+function backgroundVec() {
+  const acc = new Map();
+  takenCodes().forEach(x => { const c = findCourse(x); c && addVec(acc, c.code, 1); });
+  S.planned.forEach(x => { const c = findCourse(x); c && addVec(acc, c.code, 0.5); });
+  return { acc, norm: vnorm(acc) };
+}
+const hasBackground = () => takenCodes().length > 0 || myProgs().some(p => p.type === 'major');
+// The UM undergraduate major closest to a graduate program: the one whose courses share the most
+// subjects with the program. The student's own major wins if it's reasonably close.
+function relatedMajor(gp) {
+  const score = p => {
+    const codes = [...new Set(p.groups.flatMap(g => g.courses.map(x => baseOf(x.code))))].filter(b => (courseToProgs.get(b) || []).length <= 25);
+    if (codes.length < 4) return 0;
+    return codes.filter(b => gp._subjects.has(b.split(' ')[0])).length / codes.length;
+  };
+  const own = myProgs().filter(p => p.type === 'major').map(p => ({ p, s: score(p) })).sort((a, b) => b.s - a.s)[0];
+  if (own && own.s >= 0.25) return { major: own.p, own: true, core: coreOf(own.p) };
+  let best = null;
+  for (const p of CURRENT_PROGRAMS.filter(p => p.type === 'major')) { const s = score(p); if (s >= 0.15 && (!best || s > best.s)) best = { p, s }; }
+  return best ? { major: best.p, own: false, core: coreOf(best.p) } : null;
+}
+// A major's core, counted in requirement slots: "all of the following" needs every course;
+// "complete four of the following" needs four. Courses nearly every program lists are skipped.
+const NUMW = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+function coreOf(p) {
+  const groups = [];
+  for (const g of p.groups) {
+    // Foundations are the field's 100–300-level courses; 400-level courses are advanced work, not entry expectations.
+    const items = [...new Set(g.courses.map(x => baseOf(x.code)))].filter(b => (courseToProgs.get(b) || []).length <= 25 && byBase.get(b) && byBase.get(b).level < 400);
+    if (!items.length) continue;
+    const m = g.rule.toLowerCase().match(/\b(one|two|three|four|five|six|seven|eight|nine|ten|\d+)\b(?! credits?)/), cr = g.rule.match(/(\d+)\s*credits?/i);
+    let need = /all of the following|complete the following|required/i.test(g.rule) ? items.length
+      : m ? (NUMW[m[1]] || +m[1]) : cr ? Math.ceil(+cr[1] / 3) : Math.min(2, items.length);
+    groups.push({ items, need: Math.min(need, items.length) });
+  }
+  return groups;
+}
+// Broad areas (knowledge.js) that a set of course codes belongs to, as shares that add up to 1.
+function areaShares(codes) {
+  const m = new Map(); let n = 0;
+  for (const code of codes) {
+    const s = String(code).split(' ')[0];
+    for (const d of K.domains) if (d.subjects.includes(s)) { m.set(d.id, (m.get(d.id) || 0) + 1); n++; }
+  }
+  for (const [k, v] of m) m.set(k, v / (n || 1));
+  return m;
+}
+function gradAnalysis(gp) {
+  const done = takenBases(), plan = plannedBases(), bg = backgroundVec();
+  const sim = bg.norm && gp._norm ? (() => { let d = 0; for (const [t, x] of gp._vec) { const y = bg.acc.get(t); if (y) d += x * y; } return d / (gp._norm * bg.norm); })() : 0;
+  // Area overlap: how much the program's areas match the student's (courses taken plus their majors).
+  const mine = [...takenCodes(), ...myProgs().filter(p => p.type === 'major').flatMap(p => [...p._codes])];
+  const pa = areaShares([...gp._codes]), sa = areaShares(mine);
+  let areaOverlap = 0; for (const [k, v] of pa) areaOverlap += Math.min(v, sa.get(k) || 0);
+  const sharedAreas = [...pa.keys()].filter(k => (sa.get(k) || 0) >= 0.1).map(k => K.domains.find(d => d.id === k).name);
+  const rel = relatedMajor(gp);
+  let core = null;
+  if (rel && rel.core.length) {
+    let need = 0, have = 0; const haveList = [], missing = [];
+    for (const g of rel.core) {
+      const got = g.items.filter(b => done.has(b));
+      need += g.need; have += Math.min(g.need, got.length); haveList.push(...got.slice(0, g.need));
+      const short = g.need - Math.min(g.need, got.length);
+      if (short > 0) missing.push(...g.items.filter(b => !done.has(b)).map(b => byBase.get(b)).sort((x, y) => x.level - y.level).slice(0, short).map(c => c.base));
+    }
+    const cr = list => list.reduce((s, b) => s + credNum(byBase.get(b)), 0);
+    core = { major: rel.major, own: rel.own, need, have: haveList, missing, haveCr: cr(haveList), missCr: cr(missing), totalCr: cr(haveList) + cr(missing),
+      coverage: need ? have / need : 0 };
+    // The student's own degree: its core counts as done, even if they haven't entered every course.
+    if (rel.own) Object.assign(core, { have: [...haveList, ...missing], missing: [], haveCr: core.totalCr, missCr: 0, coverage: 1 });
+  }
+  // Undergraduate prerequisites the catalog lists for this program's courses (firm).
+  // Only courses everyone in the program must take: a prerequisite of an optional elective isn't a foundation.
+  const listed = new Map();
+  const requiredCodes = gp.groups.filter(g => /all of the following|complete the following|required/i.test(g.rule) || g.courses.length <= 2)
+    .flatMap(g => g.courses.map(x => normCode(x.code)));
+  for (const code of new Set(requiredCodes)) {
+    const c = gradCourse(code); if (!c || !c.prereq) continue;
+    for (const m of c.prereq.matchAll(CODE_RE)) {
+      const b = `${m[1]} ${m[2]}`;
+      if (+m[2] < 500 && !done.has(b) && byBase.get(b)) { if (!listed.has(b)) listed.set(b, []); listed.get(b).push(c.code); }
+    }
+  }
+  // Fit, from the strongest evidence available.
+  let fit = 'unknown';
+  if (hasBackground()) {
+    if ((core && core.coverage >= 0.6) || sim >= 0.35 || areaOverlap >= 0.6) fit = 'builds';
+    else if ((core && core.coverage >= 0.25) || sim >= 0.15 || areaOverlap >= 0.25) fit = 'overlap';
+    else fit = 'change';
+  }
+  // Foundations to consider: listed prerequisites first, then missing core, lower levels first.
+  const found = [...new Set([...listed.keys(), ...(core && gp.type !== 'certificate' ? core.missing : [])])].map(b => byBase.get(b)).filter(Boolean)
+    .sort((a, b) => (listed.has(b.base) - listed.has(a.base)) || a.level - b.level);
+  const listedCr = [...listed.keys()].reduce((s, b) => s + credNum(byBase.get(b)), 0);
+  // Graduate certificates are often designed for people from other fields: count only listed prerequisites.
+  const coreCr = core && gp.type !== 'certificate' ? core.missCr : 0;
+  const bridgeHi = Math.max(coreCr, listedCr);
+  const bridgeLo = Math.min(bridgeHi, Math.max(listedCr, Math.round(coreCr * 0.3)));
+  return { sim, areaOverlap, sharedAreas, core, listed, fit, found, bridgeLo, bridgeHi, planned: [...plan] };
+}
+// Interest match for a graduate program: its name, plus its best-matching courses.
+function gradInterest(gp, exp) {
+  if (!exp.length) return { score: 0, hits: [] };
+  const hits = new Set(); const scores = [];
+  for (const code of gp._codes) { const c = gradCourse(code); if (!c || !c._lc) continue; const r = interestScore(c, exp); if (r.score) { scores.push(r.score); r.hits.forEach(h => hits.add(h)); } }
+  const nameHit = exp.filter(it => it.phrases.some(ph => gp.name.toLowerCase().includes(ph)));
+  nameHit.forEach(it => hits.add(it.label));
+  scores.sort((a, b) => b - a);
+  return { score: scores.slice(0, 3).reduce((s, x) => s + x, 0) + nameHit.length * 3, hits: [...hits] };
+}
+const FIT = {
+  builds: { label: 'Builds on your background', cls: 'b-green', text: 'Your coursework covers much of what this field expects.' },
+  overlap: { label: 'Some overlap', cls: 'b-blue', text: 'You have part of the background; expect some foundation courses.' },
+  change: { label: 'A field change', cls: 'b-amber', text: 'Most of the expected background would be new to you. It’s doable, and it takes planning.' },
+  unknown: { label: 'Add your background', cls: 'b-plain', text: 'Add your major or the courses you’ve taken to see how this fits.' },
+};
+const semesters = cr => Math.max(1, Math.ceil(cr / GRAD_LOAD));
+const range = (a, b, unit) => a === b ? `${a} ${unit}${a === 1 ? '' : 's'}` : `${a}–${b} ${unit}s`;
+function gradTimeline(gp, a) {
+  const [lo, hi] = gp._hours || [0, 0];
+  const rows = [];
+  if (a.fit === 'unknown') rows.push(['Foundation courses', 'Add your undergraduate major or courses to estimate this.']);
+  else if (a.bridgeHi > 0) rows.push(['Foundation courses (estimate)', `about ${a.bridgeLo === a.bridgeHi ? a.bridgeHi : `${a.bridgeLo}–${a.bridgeHi}`} credits: ${range(Math.max(1, Math.ceil(a.bridgeLo / UG_LOAD)), Math.max(1, Math.ceil(a.bridgeHi / UG_LOAD)), 'semester')} at ${UG_LOAD} credits a semester, or fewer alongside other work`]);
+  else if (gp.type === 'certificate') rows.push(['Foundation courses', a.listed.size ? 'Only the listed prerequisites above.' : 'None listed in the catalog. Certificates are often open to people from other fields; confirm with the program.']);
+  else if (a.fit === 'builds') rows.push(['Foundation courses', 'Probably few or none, based on your courses. Confirm with the program.']);
+  else if (a.fit !== 'unknown') rows.push(['Foundation courses', 'Pathfinder can’t estimate this one from the catalog. Expect some if the field is new to you, and ask the program which courses it expects.']);
+  if (lo) rows.push(['The program (catalog)', `${gp.totalHours} credits: about ${range(semesters(lo), semesters(hi), 'semester')} full time (${GRAD_LOAD} credits a semester), or ${range(Math.ceil(lo / GRAD_PART), Math.ceil(hi / GRAD_PART), 'semester')} part time (${GRAD_PART} credits)`]);
+  if (gp.type === 'doctoral') rows.push(['Research (general)', 'Doctoral programs add research, exams and a dissertation, so they usually take several years beyond the credits. Ask the program for its typical time to degree.']);
+  rows.push(['Applying (general)', 'Most programs admit once or twice a year, with deadlines several months ahead. Start about a year before you’d like to begin.']);
+  return rows;
+}
+function gradRows() {
+  const q = $('gq').value.trim(), type = $('gType').value;
+  const exp = expandInterests(q ? [q] : S.interests);
+  const rows = [];
+  for (const gp of GRAD) {
+    if (type !== 'all' && gp.type !== type) continue;
+    const ints = gradInterest(gp, exp);
+    if (q && !ints.score && !gp.name.toLowerCase().includes(q.toLowerCase())) continue;
+    const a = gradAnalysis(gp);
+    const fitBonus = { builds: 3, overlap: 1.5, change: 0, unknown: 0 }[a.fit];
+    // An interest match alone (a shared word) is weak evidence for a field change, so it counts for less.
+    rows.push({ gp, a, ints, score: ints.score * (a.fit === 'change' ? 0.6 : 1) + a.sim * 20 + fitBonus });
+  }
+  return rows.sort((x, y) => y.score - x.score || x.gp.name.localeCompare(y.gp.name));
+}
+let gShown = 15;
+const gOpen = new Set();   // program ids whose "What would it take?" panel is open
+function renderGrad() {
+  if (!D || $('gradView').hidden) return;
+  // Re-rendering replaces the list: remember the focused control so it can be restored.
+  const act = document.activeElement, inList = act && act.closest && act.closest('#gResults');
+  const focusKey = inList ? { plan: act.dataset.plan, gplan: act.dataset.gplan, gopen: act.dataset.gopen, box: act.closest('.gdetail')?.id } : null;
+  const rows = gradRows();
+  const bgNote = hasBackground() ? '' : ' Add your undergraduate major and the courses you’ve taken on the left, or upload a transcript, to see how each program fits your background.';
+  $('gCount').textContent = `${rows.length} graduate program${rows.length === 1 ? '' : 's'} at UM.${bgNote}`;
+  const gplan = new Set(S.gradPlan || []);
+  $('gResults').innerHTML = rows.slice(0, gShown).map(({ gp, a, ints }) => {
+    const f = FIT[a.fit];
+    const why = [];
+    if (ints.hits.length) why.push(`matches <strong>${ints.hits.map(esc).join(', ')}</strong>`);
+    if (a.core && a.core.have.length) why.push(`you have ${a.core.have.length} of about ${a.core.need} core courses in ${esc(a.core.major.name)}`);
+    else if (a.sharedAreas.length) why.push(`same area as your studies: ${a.sharedAreas.map(esc).join(', ')}`);
+    const saved = gplan.has(gp.id);
+    return `<li class="card gcard">
+      <h3>${esc(gp.name)}</h3>
+      <p class="meta">${esc(GRAD_TYPES[gp.type] || 'Graduate')} · ${esc(gp.totalHours || '?')} credits</p>
+      ${why.length ? `<p class="why"><span class="why-label">Why it fits:</span> ${why.join('; ')}</p>` : ''}
+      <ul class="badges" aria-label="Fit for ${esc(gp.name)}"><li class="badge ${f.cls}">${f.label}</li>${a.listed.size ? `<li class="badge b-amber">${a.listed.size} listed prerequisite${a.listed.size === 1 ? '' : 's'} to take</li>` : ''}</ul>
+      <div class="card-actions">
+        <button type="button" data-gopen="${esc(gp.id)}" aria-expanded="false" aria-controls="gd-${esc(gp.id)}">What would it take?</button>
+        <button type="button" class="btn-ghost" data-gplan="${esc(gp.id)}" aria-pressed="${saved}">${saved ? 'In my plan ✓' : 'Save to my plan'}</button>
+        <a href="${esc(gp.url)}" target="_blank" rel="noopener">Official requirements<span class="sr-only"> for ${esc(gp.name)} (opens in new tab)</span></a>
+      </div>
+      <div class="gdetail" id="gd-${esc(gp.id)}" hidden></div></li>`;
+  }).join('') || '<li class="empty">No graduate programs match. Try a broader word, or set the type to “All”.</li>';
+  $('gMore').hidden = rows.length <= gShown;
+  for (const id of gOpen) toggleGrad(id, true);
+  if (focusKey) {
+    const scope = focusKey.box ? $(focusKey.box) : $('gResults');
+    const sel = focusKey.plan ? `[data-plan="${CSS.escape(focusKey.plan)}"]` : focusKey.gplan ? `[data-gplan="${CSS.escape(focusKey.gplan)}"]` : focusKey.gopen ? `[data-gopen="${CSS.escape(focusKey.gopen)}"]` : null;
+    const el = scope && sel && scope.querySelector(sel); if (el) el.focus();
+  }
+}
+// Open or close a program's "What would it take?" panel (built when first opened).
+function toggleGrad(id, open) {
+  const btn = document.querySelector(`[data-gopen="${CSS.escape(id)}"]`), box = $(`gd-${id}`);
+  if (!btn || !box) return;
+  const gp = GRAD.find(p => p.id === id);
+  if (open) { box.innerHTML = gradDetail(gp); box.hidden = false; gOpen.add(id); }
+  else { box.hidden = true; gOpen.delete(id); }
+  btn.setAttribute('aria-expanded', open);
+  btn.textContent = open ? 'Hide details' : 'What would it take?';
+}
+function gradDetail(gp) {
+  const a = gradAnalysis(gp), f = FIT[a.fit];
+  const struct = gp.groups.slice(0, 6).map(g => `<li><strong>${esc(g.section)}</strong>: ${esc(g.rule)}${g.credits ? ` (${esc(g.credits)} credits)` : ''}</li>`).join('');
+  const cert = GRAD.filter(c => c.type === 'certificate' && c !== gp && [...c._subjects.keys()].some(s => gp._subjects.has(s)))
+    .sort((x, y) => (x._hours ? x._hours[0] : 99) - (y._hours ? y._hours[0] : 99))[0];
+  const foundList = a.found.slice(0, 8).map(c => {
+    const inPlan = plannedBases().has(c.base), firm = a.listed.has(c.base);
+    return `<li><span><strong>${esc(c.code)}</strong> ${esc(c.title)} <span class="k">${esc(c.credits || '?')} cr${firm ? ` · listed prerequisite for ${a.listed.get(c.base).map(esc).join(', ')}` : ''}</span></span>
+      <button type="button" class="btn-ghost btn-small" data-plan="${esc(c.code)}" aria-pressed="${inPlan}">${inPlan ? 'In my plan ✓' : 'Save to plan'}</button></li>`;
+  }).join('');
+  const fitText = a.core
+    ? a.core.own ? `Your degree, <strong>${esc(a.core.major.name)}</strong>, is the UM undergraduate major closest to this program, so you have the field’s foundations.` + (a.sharedAreas.length ? ` Shared areas: ${a.sharedAreas.map(esc).join(', ')}.` : '')
+    : `The closest UM undergraduate major, <strong>${esc(a.core.major.name)}</strong>, has about ${a.core.need} core courses (about ${a.core.totalCr} credits). You have ${a.core.have.length} of them${a.core.haveCr ? ` (about ${a.core.haveCr} credits)` : ''}.` + (a.sharedAreas.length ? ` This program is in an area you’ve studied: ${a.sharedAreas.map(esc).join(', ')}.` : '')
+    : 'No single UM undergraduate major lines up closely with this program, so Pathfinder can’t estimate a core to compare against.' + (a.sharedAreas.length ? ` It is in an area you’ve studied (${a.sharedAreas.map(esc).join(', ')}), which is why it isn’t rated a field change.` : '');
+  const steps = [
+    a.found.length ? 'Take foundation courses before you apply: as electives if you’re still an undergraduate, or later as a non-degree or post-baccalaureate student. Save the ones above to your plan.' : '',
+    'Email the program’s graduate coordinator. Ask which background courses they expect, whether any can be finished in your first semester, and what the application needs. Admission requirements aren’t in the catalog.',
+    gp.type === 'doctoral' || gp._culminating.some(w => /thesis|dissertation/.test(w)) ? 'Read faculty research pages and contact one or two faculty whose work fits yours. Research programs often admit through a faculty advisor.' : '',
+    cert ? `Consider the <strong>${esc(cert.name)}</strong> (${esc(cert.totalHours)} credits) as a lower-commitment way to start; ask whether its courses can count toward the degree later.` : '',
+    'Ask about teaching or research assistantships, which can cover tuition and pay a stipend in many programs.',
+  ].filter(Boolean);
+  return `<h4>How it fits your background <span class="badge ${f.cls}">${f.label}</span></h4>
+    <p>${f.text} ${a.fit !== 'unknown' ? fitText : ''}</p>
+    <h4>The program <span class="k">(from the catalog)</span></h4>
+    <ul class="gstruct">${struct}</ul>
+    ${gp._culminating.length ? `<p>Includes: ${gp._culminating.map(esc).join(', ')}.</p>` : ''}
+    <h4>Foundations you may need</h4>
+    ${foundList && a.fit !== 'unknown' ? `<p class="hint">Courses marked “listed prerequisite” are named in the catalog. The rest are the closest major’s core courses you haven’t taken: an estimate of what the field assumes you know.</p><ul class="gfound">${foundList}</ul>${a.found.length > 8 ? `<p class="hint">…and ${a.found.length - 8} more.</p>` : ''}`
+      : `<p>${a.fit === 'unknown' ? 'Add your courses to see this.' : 'Pathfinder doesn’t see foundation gaps from your courses. Programs can still have specific expectations, so confirm with them.'}</p>`}
+    <h4>A realistic timeline</h4>
+    <table class="gtime"><caption class="sr-only">Estimated time for ${esc(gp.name)}</caption><thead><tr><th scope="col">Stage</th><th scope="col">Time</th></tr></thead>
+      <tbody>${gradTimeline(gp, a).map(([s, t]) => `<tr><th scope="row">${esc(s)}</th><td>${esc(t)}</td></tr>`).join('')}</tbody></table>
+    ${a.fit === 'change' ? `<div class="callout"><h5>Changing fields: what to expect</h5><ul>${(K.graduate?.fieldChange || []).map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>` : ''}
+    <h4>What you can do now</h4>
+    <ol class="gsteps">${steps.map(s => `<li>${s}</li>`).join('')}</ol>
+    <p class="hint">Estimates come from the catalog’s course lists and your profile. They aren’t admission decisions. <a href="https://www.umt.edu/grad/explore/default.php" target="_blank" rel="noopener">UM Graduate School: explore programs<span class="sr-only"> (opens in new tab)</span></a> · <a href="https://www.umt.edu/grad/apply/default.php" target="_blank" rel="noopener">How to apply<span class="sr-only"> (opens in new tab)</span></a></p>`;
+}
+function setMode(mode) {
+  S.mode = mode; save();
+  const grad = mode === 'grad';
+  // Switching from the guided setup: close it so the chosen view is visible.
+  if (wizardOpen() && D) { S.onboarded = true; $('wizard').hidden = true; $('layout').hidden = false; }
+  document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === mode));
+  $('tabs').hidden = grad;
+  document.querySelectorAll('[role=tabpanel]').forEach(p => { if (grad) p.hidden = true; });
+  if (!grad) selectTab(document.querySelector('[role=tab][aria-selected=true]') || $('tab-suggest'));
+  $('gradView').hidden = !grad;
+  $('catYearBox').hidden = grad;   // graduate programs come from the current catalog
+  $('progLbl').textContent = grad ? '1. Your undergraduate degree' : '1. What you study';
+  $('progInputLbl').textContent = grad ? 'Add your undergraduate major (UM or similar)' : 'Add a major, minor or certificate';
+  if (grad) { gShown = 15; renderGrad(); }
+}
 
 // ---------------- catalog year (catalog of record) ----------------
 // "2023 - 2024 University of Montana Academic Catalog" → "2023–2024 catalog"
@@ -1194,6 +1504,7 @@ async function load() {
   try { YEARS = (await (await fetch(API + '/api/catalogs')).json()).years; } catch { YEARS = []; }
   if (!YEARS.length) YEARS = [{ id: 'current', label: D.catalogYear }];
   await applyCatalogYear(S.catalog || 'current', true);
+  setMode(S.mode === 'grad' ? 'grad' : 'ug');
   await status();
   renderAll();
 }

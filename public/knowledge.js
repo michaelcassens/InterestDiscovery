@@ -119,6 +119,18 @@ window.KNOWLEDGE = {
     { h: 'It builds transfer and adaptability', p: 'Learning how a different field asks questions trains you to learn new fields later — the most durable skill in a changing job market.' }
   ],
 
+  // Graduate study: general guidance shown when a program would be a field change.
+  // Advisors and graduate coordinators: edit freely.
+  graduate: {
+    fieldChange: [
+      'Programs expect foundations, not a second bachelor’s degree. Ask which specific courses they want to see before you start.',
+      'Many people bridge with a few courses first: as undergraduate electives, as a non-degree student, or through a graduate certificate.',
+      'Some programs admit students who still owe a prerequisite or two and let them finish in the first semester. Ask whether this program does.',
+      'Expect the first semester to be harder than usual. Graduate courses assume the field’s vocabulary and methods, so budget extra time.',
+      'Your first field is an asset. In your statement of purpose, explain what the combination lets you do that others can’t.',
+    ],
+  },
+
   // Subject codes other colleges commonly use, and the UM subjects that cover the same
   // material. Used only to SUGGEST equivalents for transfer courses (e.g. ENGL 101 → WRIT 101);
   // students confirm every match, and the Registrar makes official transfer decisions.

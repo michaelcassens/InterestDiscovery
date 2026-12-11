@@ -115,6 +115,14 @@ function programType(slug, name) {
   if (/lic-|licensure/.test(s)) return 'licensure';
   return 'other';
 }
+// Graduate credential, from the program's name.
+function gradType(name) {
+  if (/ph\.?\s?d|doctor|d\.p\.t|pharm\.?\s?d|ed\.?\s?d\b/i.test(name)) return 'doctoral';
+  if (/certificate/i.test(name)) return 'certificate';
+  if (/ed\.?\s?s\b|specialist|s\.s\.p/i.test(name)) return 'specialist';
+  if (/master|\bm\.\s?[a-z]|\bm[safs]\b|\bmfa\b|\bmba\b|\bmpa\b|\bmacct\b|\bmsw\b|\bmph\b/i.test(name)) return 'masters';
+  return 'graduate';
+}
 function parseProgram(html, url, prefix = '') {
   const name = text((html.match(/<h1[^>]*page-title[^>]*>([\s\S]*?)<\/h1>/) || [])[1] || '');
   // Requirement tables live in the requirements tab; fall back to whole page.
@@ -216,7 +224,22 @@ async function crawl(opts = {}) {
       return h ? parseProgram(h, BASE + u, prefix) : null;
     }, d => (state.done = d))).filter(p => p && p.groups.length && p.type !== 'other');
 
-    const data = { fetchedAt: new Date().toISOString(), catalogYear: year, source: BASE + prefix, courses, programs: progs };
+    // Graduate programs (current catalog only): /graduate/<college>/<dept>/<program>/
+    let gradPrograms = [];
+    if (!opts.archive) {
+      state.phase = 'Reading graduate programs';
+      const gh = await get(`${BASE}/graduate/`);
+      const gUrls = gh ? [...new Set([...gh.matchAll(/href="(\/graduate\/[^"#]+\/)"/g)].map(m => m[1]))]
+        .filter(u => u.split('/').filter(Boolean).length >= 3 && !/polic|requirement|admission|general/i.test(u)) : [];
+      state.total = gUrls.length; state.done = 0;
+      gradPrograms = (await pool(gUrls, async u => {
+        const h = await get(BASE + u);
+        const p = h ? parseProgram(h, BASE + u) : null;
+        if (p) { p.type = gradType(p.name); p.level = 'graduate'; }
+        return p;
+      }, d => (state.done = d))).filter(p => p && p.groups.length);
+    }
+    const data = { fetchedAt: new Date().toISOString(), catalogYear: year, source: BASE + prefix, courses, programs: progs, ...(opts.archive ? {} : { gradPrograms }) };
     if (opts.archive) {
       fs.mkdirSync(ARCHIVE_DIR, { recursive: true });
       fs.writeFileSync(path.join(ARCHIVE_DIR, `${opts.archive}.json.gz`), require('zlib').gzipSync(JSON.stringify(data), { level: 9 }));
@@ -247,7 +270,7 @@ function archiveGz(id) {
   try { return fs.readFileSync(path.join(ARCHIVE_DIR, `${id}.json.gz`)); } catch { return null; }
 }
 
-module.exports = { crawl, load, status, archives, archiveGz, CACHE, KNOWN_ARCHIVES, _test: { parseCourses, parseProgram, parsePrereq } };
+module.exports = { crawl, load, status, archives, archiveGz, CACHE, KNOWN_ARCHIVES, _test: { parseCourses, parseProgram, parsePrereq, gradType } };
 
 // node catalog.js                     → the current catalog
 // node catalog.js --archive 2024-2025  → one archived year

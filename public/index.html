@@ -15,6 +15,10 @@
     <div>
       <h1>UM Pathfinder</h1>
       <p class="tag">Find courses across UM that fit your degree, your interests and where you want to go.</p>
+      <div class="mode-switch" role="group" aria-label="What are you planning?">
+        <button type="button" data-mode="ug" aria-pressed="true">Undergraduate</button>
+        <button type="button" data-mode="grad" aria-pressed="false">Graduate study</button>
+      </div>
     </div>
     <div class="catalog-status">
       <span id="catStatus" aria-live="polite">Loading catalog…</span>
@@ -128,6 +132,8 @@
     <dd>A course from another department that looks a lot like one of your major’s electives. Some departments will count it toward your major if you ask. Show it to your advisor.</dd>
     <dt>What does “prerequisite needs a check” mean?</dt>
     <dd>The course asks for something Pathfinder can’t verify, like instructor consent or junior standing. Read the requirement, or ask the department.</dd>
+    <dt>Can Pathfinder help me think about graduate school?</dt>
+    <dd>Yes. Choose “Graduate study” at the top. Pathfinder compares your undergraduate courses with each UM graduate program. It shows how well it fits your background, which foundation courses you may need, and a realistic timeline. Admission requirements aren’t in the catalog, so confirm them with the program’s graduate coordinator.</dd>
     <dt>Which catalog year should I choose?</dt>
     <dd>The catalog you’re held to, called your catalog of record. It’s usually the year you started at UM, and your degree audit shows it. Requirements follow that year; course ideas come from the current catalog. Pathfinder has catalogs from 2022–2023 on. For older ones, ask your advisor.</dd>
     <dt>Is it safe to upload my transcript?</dt>
@@ -150,12 +156,14 @@
 
     <section class="field-group" aria-labelledby="progLbl">
       <h3 id="progLbl">1. What you study</h3>
+      <div id="catYearBox">
       <label for="catYear">Your catalog year</label>
       <select id="catYear" aria-describedby="catYearHint"><option value="current">Current catalog</option></select>
       <p class="hint" id="catYearHint">Usually the year you started at UM. Requirements follow this year.</p>
       <details class="help"><summary>Help<span class="sr-only"> choosing a catalog year</span></summary>
         <p>Your degree requirements come from the catalog you’re “under”, called your catalog of record. It’s usually the year you started at UM, and your degree audit shows it. Changing it only changes requirements. Course ideas always come from the current catalog, because those are the courses offered now. Catalogs from before 2022–2023 aren’t available here; ask your advisor.</p></details>
-      <label for="progInput" class="mt">Add a major, minor or certificate</label>
+      </div>
+      <label for="progInput" class="mt" id="progInputLbl">Add a major, minor or certificate</label>
       <div class="row">
         <input id="progInput" autocomplete="off" placeholder="Start typing, e.g. Psychology">
         <button type="button" id="progAdd">Add</button>
@@ -326,6 +334,54 @@
       <h2>Why taking courses in other fields pays off</h2>
       <div id="whyPersonal"></div>
       <div id="why"></div>
+    </section>
+
+    <!-- Graduate study mode: shown instead of the tabs above. -->
+    <section id="gradView" class="grad-view" aria-labelledby="gradH" hidden>
+      <h2 id="gradH">Graduate study at UM</h2>
+      <p class="lead">Find UM graduate programs that fit your undergraduate background and interests, and see realistically what it would take to get there, including if you’re changing fields.</p>
+      <details class="legend">
+        <summary>How Pathfinder judges fit, and what it can’t see</summary>
+        <ul class="how-fit">
+          <li><strong>From the catalog:</strong> each program’s required courses, credits and structure, and any undergraduate prerequisites its courses list.</li>
+          <li><strong>An estimate:</strong> how much of the field’s undergraduate core you have, using the required courses of the closest UM major. That drives the fit label and the foundation-course list.</li>
+          <li><strong>Not in the catalog:</strong> admission requirements (GPA, tests, specific prerequisites), deadlines and funding. Each program sets its own, so ask its graduate coordinator.</li>
+        </ul>
+        <dl class="legend-list">
+          <dt><span class="badge b-green">Builds on your background</span></dt><dd>You have much of what the field expects.</dd>
+          <dt><span class="badge b-blue">Some overlap</span></dt><dd>Part of the background; expect some foundation courses.</dd>
+          <dt><span class="badge b-amber">A field change</span></dt><dd>Most of the background would be new. Doable, and it takes planning.</dd>
+        </dl>
+      </details>
+      <form class="filters" onsubmit="return false">
+        <div class="filter-search">
+          <label for="gq">Search graduate programs</label>
+          <input id="gq" type="search" autocomplete="off" placeholder="A field or topic, e.g. data, counseling, wildlife, game design">
+        </div>
+        <div>
+          <label for="gType">Type</label>
+          <select id="gType">
+            <option value="all">All graduate programs</option>
+            <option value="masters">Master’s degrees</option>
+            <option value="doctoral">Doctoral degrees</option>
+            <option value="certificate">Graduate certificates</option>
+            <option value="specialist">Specialist degrees</option>
+          </select>
+        </div>
+      </form>
+      <p class="count" id="gCount" role="status" aria-live="polite"></p>
+      <ol class="results" id="gResults"></ol>
+      <button type="button" id="gMore" class="btn-ghost" hidden>Show more</button>
+      <section class="grad-ahead" aria-labelledby="gAheadH">
+        <h3 id="gAheadH">How applying usually works</h3>
+        <ol>
+          <li><strong>Choose programs and talk to them.</strong> Email the graduate coordinator, and for research degrees, faculty whose work interests you.</li>
+          <li><strong>Prepare materials.</strong> Usually a statement of purpose, letters of recommendation, transcripts and sometimes test scores. UM’s Graduate School says materials are specific to each program.</li>
+          <li><strong>Apply through UM’s Graduate School</strong>, usually several months before the term you want to start.</li>
+          <li><strong>Ask about funding.</strong> Many programs offer teaching or research assistantships.</li>
+        </ol>
+        <p><a href="https://www.umt.edu/grad/explore/default.php" target="_blank" rel="noopener">Explore UM graduate programs<span class="sr-only"> (opens in new tab)</span></a> · <a href="https://www.umt.edu/grad/apply/default.php" target="_blank" rel="noopener">How to apply to UM’s Graduate School<span class="sr-only"> (opens in new tab)</span></a></p>
+      </section>
     </section>
   </main>
 </div>

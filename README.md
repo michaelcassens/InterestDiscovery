@@ -54,6 +54,27 @@ git subtree push --prefix=um_pathfinder origin main
 - **Fit:** a course gets a boost if it counts toward one of the student's programs, adds to a minor or certificate they've already started, or is a **possible substitution**. A possible substitution is a course from another department that closely resembles an elective group in their major. Students are always told to confirm these with an advisor.
 - **Prerequisites:** each prerequisite is checked against the courses the student entered. Requirements like "consent of instructor" or "junior standing" are marked "needs a check" because the app can't verify them.
 
+### Graduate study mode
+
+**Graduate study** (top of the page) compares a student's undergraduate background with UM's graduate programs. There are 138 programs, read from the catalog's `/graduate/` section: master's, doctoral, specialist and graduate certificates. Each program gets a fit label and a "What would it take?" panel. The evidence is labelled by source:
+
+| Source | What it supplies |
+|---|---|
+| **Catalog (firm)** | Required courses, credits and structure (thesis or non-thesis, culminating work), and undergraduate prerequisites listed by the program's *required* courses. Prerequisites of optional electives are ignored. |
+| **Estimate** | The closest UM undergraduate major is found by subject overlap with the program. The student's own major wins when it's close enough. Its 100–300-level core, counted in requirement slots ("complete four of"), shows which foundations the student has and lacks. Broad-area overlap from the `knowledge.js` areas also counts, which is how psychology → counseling is recognized even though no PSYX course is a COUN course. |
+| **General** | How applying usually works, and field-change advice (`graduate.fieldChange` in `knowledge.js`), with links to UM's Graduate School. |
+
+Fit labels:
+
+- **Builds on your background:** core coverage at least 60%, text similarity at least 0.35, or area overlap at least 60%.
+- **Some overlap:** at least 25% coverage, 0.15 similarity, or 25% area overlap.
+- **A field change:** anything below that.
+- **Add your background:** shown when the student hasn't entered a major or courses. Pathfinder doesn't guess.
+
+The timeline shows foundation credits as a range: from the listed prerequisites (or 30% of the missing core) up to the whole missing core, at 12 undergraduate credits a semester. The program itself is timed at 9 graduate credits a semester full-time and 6 part-time. Doctoral programs add a note that research and the dissertation take longer than the credits suggest. For graduate certificates, only listed prerequisites count, since many are designed for people from other fields.
+
+**Limits:** the catalog has no admission requirements. Only about 8% of graduate courses state prerequisites, so foundation lists are partly estimates, and the panel says so. Students are told to confirm with the program's graduate coordinator.
+
 ### Catalog years (catalog of record)
 
 Students follow the requirements of the catalog they're under, usually the year they started. They choose it in **What you study** (or in the guided setup):
