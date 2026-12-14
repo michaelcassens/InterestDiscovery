@@ -345,6 +345,7 @@
         <ul class="how-fit">
           <li><strong>From the catalog:</strong> each program’s required courses, credits and structure, and any undergraduate prerequisites its courses list.</li>
           <li><strong>An estimate:</strong> how much of the field’s undergraduate core you have, using the required courses of the closest UM major. That drives the fit label and the foundation-course list.</li>
+          <li><strong>Course dates:</strong> from an uploaded transcript, or the year you finished your degree. UM’s Graduate School time limits (5 to 10 years, by program) apply to graduate credits; for undergraduate prerequisites, programs set their own rules, so older courses are flagged for you to ask about.</li>
           <li><strong>Not in the catalog:</strong> admission requirements (GPA, tests, specific prerequisites), deadlines and funding. Each program sets its own, so ask its graduate coordinator.</li>
         </ul>
         <dl class="legend-list">
@@ -367,6 +368,11 @@
             <option value="certificate">Graduate certificates</option>
             <option value="specialist">Specialist degrees</option>
           </select>
+        </div>
+        <div>
+          <label for="gYear">Year you finished your bachelor’s</label>
+          <input id="gYear" type="text" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="e.g. 2016" aria-describedby="gYearHint" size="8">
+          <p class="hint" id="gYearHint">Or the year you expect to. Used to judge course ages when you haven’t uploaded a transcript.</p>
         </div>
       </form>
       <p class="count" id="gCount" role="status" aria-live="polite"></p>

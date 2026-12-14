@@ -129,6 +129,39 @@ window.KNOWLEDGE = {
       'Expect the first semester to be harder than usual. Graduate courses assume the field’s vocabulary and methods, so budget extra time.',
       'Your first field is an asset. In your statement of purpose, explain what the combination lets you do that others can’t.',
     ],
+    // UM Graduate School policy (catalog.umt.edu/graduate/school-policies/, policies B3, C2, C4, D3, E3).
+    // Check this against the current policy page each year.
+    policy: {
+      url: 'https://catalog.umt.edu/graduate/school-policies/',
+      // Years to finish all degree requirements, counting transfer and non-degree credits.
+      // Older courses "must be recertified for currency of knowledge".
+      timeLimit: {
+        masters: { years: 5, note: '6 years in the College of Education', match: /\/graduate\/education\//, matchYears: 6 },
+        certificate: { years: 5, note: '6 years in the College of Education', match: /\/graduate\/education\//, matchYears: 6 },
+        doctoral: { years: 7, note: '10 years for Educational Leadership and Teaching & Learning', match: /educational-leadership|teaching-learning/, matchYears: 10 },
+      },
+      // Graduate credits from elsewhere (or earlier) that can count toward a UM degree.
+      transferMax: [
+        { match: /creative writing/i, text: 'up to 16 graduate credits' },
+        { match: /m\.f\.a/i, text: 'up to 30 graduate credits (the policy’s limit for the M.F.A. in Fine Arts)' },
+        { match: /social work|m\.?s\.?w/i, text: 'up to 30 graduate social work credits from a CSWE-accredited school' },
+        { type: 'masters', text: 'up to 9 graduate credits, after a semester of satisfactory work at UM' },
+        { type: 'doctoral', text: 'up to half of the program’s required credits' },
+      ],
+      transferRules: 'Only courses taken for graduate credit, with a grade of B or better (not pass/fail), and not thesis or research credits. Undergraduate and post-baccalaureate credits don’t transfer in.',
+      // Accelerated master's: undergraduates can start graduate courses (usually after 105 credits)
+      // and count a limited number (usually up to 9) toward both degrees.
+      accelerated: [/athletic training/i, /natural resource journalism/i, /^linguistics m\.a/i, /neuroscience m\.s/i, /environmental philosophy/i,
+        /political science m\.a/i, /chemistry m\.s/i, /computer science m\.s/i, /pharmaceutical sciences.*pharmd/i, /public administration.*wildlife/i, /master of public health/i],
+    },
+    // General guidance, not UM policy: UM has no university-wide age limit on undergraduate
+    // prerequisites, but programs often expect key ones to be recent. Advisors: adjust.
+    recency: {
+      askAfter: 10,                 // years: ask the program whether these still count
+      stricterAreas: ['data', 'computing', 'life', 'health', 'cyber'],
+      stricterAskAfter: 7,          // fields where knowledge dates faster, or programs commonly set limits
+      text: 'UM has no campus-wide age limit on undergraduate prerequisites, but programs set their own. Many, especially in the sciences, math and statistics, computing and health, expect key prerequisites from roughly the last 5 to 10 years, and may ask you to retake a course or show recent work.',
+    },
   },
 
   // Subject codes other colleges commonly use, and the UM subjects that cover the same

@@ -73,6 +73,13 @@ Fit labels:
 
 The timeline shows foundation credits as a range: from the listed prerequisites (or 30% of the missing core) up to the whole missing core, at 12 undergraduate credits a semester. The program itself is timed at 9 graduate credits a semester full-time and 6 part-time. Doctoral programs add a note that research and the dissertation take longer than the credits suggest. For graduate certificates, only listed prerequisites count, since many are designed for people from other fields.
 
+**Where it overlaps.** Each panel lists the student's courses behind the fit, most direct first: courses the program itself lists, listed prerequisites already met, core courses of the closest major, then courses in the program's subjects and in its broad areas. The card summarizes the first few ("overlaps on PSYX 100, PSYX 230 and 3 more").
+
+**Course dates and time limits.** Terms and grades are kept from uploaded or pasted transcripts (`S.cinfo`). Without a transcript, the "Year you finished your bachelor's" box gives a lower bound ("at least 13 years ago"). Two kinds of rule, labelled separately:
+
+- **UM policy** (`graduate.policy` in `knowledge.js`, from [Graduate School policies](https://catalog.umt.edu/graduate/school-policies/) B3, C2, C4, D3, E3). Graduate time limits are 5 years for master's and certificates (6 in the College of Education), and 7 for doctoral degrees (10 for Educational Leadership and Teaching & Learning); older courses must be recertified. Graduate courses a student already took are checked against the limit and the B-or-better rule. The panel also shows transfer caps (9 credits for master's, half for doctoral, with the M.F.A. and M.S.W. exceptions) and the accelerated master's programs open to UM undergraduates. Check these against the policy page each year.
+- **General guidance** (`graduate.recency`). UM has no campus-wide age limit on undergraduate prerequisites, so courses older than 10 years (7 in data, computing, life sciences, health and cybersecurity) are flagged with a prompt to ask the program.
+
 **Limits:** the catalog has no admission requirements. Only about 8% of graduate courses state prerequisites, so foundation lists are partly estimates, and the panel says so. Students are told to confirm with the program's graduate coordinator.
 
 ### Catalog years (catalog of record)

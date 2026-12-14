@@ -8,7 +8,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const STORE = 'umPathfinder.v1';
 
 // ---------------- state ----------------
-const blank = () => ({ programs: [], interests: [], taken: [], transfer: [], planned: [], location: 'Montana', filters: {}, catalog: 'current', mode: 'ug', gradPlan: [] });
+const blank = () => ({ programs: [], interests: [], taken: [], transfer: [], planned: [], location: 'Montana', filters: {}, catalog: 'current', mode: 'ug', gradPlan: [], cinfo: {}, gradYear: '' });
 let S = blank();
 try { S = Object.assign(blank(), JSON.parse(localStorage.getItem(STORE) || '{}')); } catch { /* storage unavailable */ }
 function save() { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch { /* ignore */ } }
@@ -497,7 +497,7 @@ function chip(label, key, kind, extra) {
 function renderProfile() {
   $('progChips').innerHTML = myProgs().map(p => chip(p.name, p.id, 'programs', typeNote(p))).join('');
   $('intChips').innerHTML = S.interests.map(i => chip(i, i, 'interests')).join('');
-  $('takenChips').innerHTML = S.taken.map(c => chip(c, c, 'taken', findCourse(c)?.title)).join('');
+  $('takenChips').innerHTML = S.taken.map(c => chip(c, c, 'taken', (findCourse(c) || GRADC.get(c))?.title)).join('');
   $('planChips').innerHTML = S.planned.map(c => chip(c, c, 'planned', findCourse(c)?.title)).join('');
   $('planEmpty').hidden = S.planned.length > 0;
   $('xferList').innerHTML = S.transfer.map(t => `<li><div class="xfer-main"><strong>${esc(t.code || 'No course number')}</strong> ${esc(t.title)}` +
@@ -553,8 +553,10 @@ function toggleInterest(v) {
   else addInterest(v);
 }
 // Add one UM course to "taken" (no message, no re-render). Returns true if new.
-function pushTaken(code) {
-  const c = findCourse(code); const k = c ? c.code : normCode(code);
+function pushTaken(code, info) {
+  const c = findCourse(code) || GRADC.get(normCode(code)); const k = c ? c.code : normCode(code);
+  // When it was taken, and the grade (from a transcript): used for graduate time limits.
+  if (info && (info.term || info.grade)) (S.cinfo || (S.cinfo = {}))[baseOf(k)] = { term: info.term || '', grade: info.grade || '' };
   S.planned = S.planned.filter(t => baseOf(t) !== baseOf(k));
   if (S.taken.some(t => baseOf(t) === baseOf(k))) return false;
   S.taken.push(k); return true;
@@ -581,7 +583,8 @@ function addTaken(raw) {
 
 // ---------------- transcripts & transfer courses ----------------
 let UMSUBJ = new Set();
-const txCtx = { isUMSubject: s => UMSUBJ.has(s), findCourse };
+// Graduate courses count as known UM courses too (someone may have started a graduate program).
+const txCtx = { isUMSubject: s => UMSUBJ.has(s), findCourse: c => findCourse(c) || GRADC.get(normCode(c)) || GRADC.get(baseOf(normCode(c))) };
 const TITLE_STOP = new Set(['intro', 'principle', 'fundamental', 'foundation', 'survey', 'advanced', 'general', 'seminar', 'special', 'elementary', 'intermediate', 'applied', 'concept', 'issue', 'lab', 'laboratory', 'ii', 'iii', 'iv', 'ap', 'clep', 'ib', 'dual', 'exam', 'credit']);
 // Abbreviations common on transcripts (titles are cut to ~30 characters).
 const ABBR = { comp: 'computer', sci: 'science', prog: 'programming', lang: 'language', lit: 'literature', germ: 'german', amer: 'american',
@@ -765,7 +768,7 @@ function saveReview() {
       const id = `${r.code || r.title}|${r.school}`, t = S.transfer.find(x => x.id === id);
       if (t) t.equiv = r.equiv;
       else { S.transfer.push({ id, code: r.code, title: r.title, credits: r.credits, grade: r.grade, school: r.school, term: r.term, equiv: r.equiv }); xf++; }
-    } else if (pushTaken(r.code)) um++;
+    } else if (pushTaken(r.code, r)) um++;
   }
   closeReview(); renderAll();
   say(edit ? 'Saved your UM equivalents.' : `Added ${um} UM course${um === 1 ? '' : 's'}${xf ? ` and ${xf} more to match (under “Transfer & other courses”)` : ''}.`);
@@ -776,7 +779,7 @@ function importText(text) {
   if (notReady()) return;
   const items = Transcript.parse(String(text).split(/\r?\n/), txCtx);
   if (!items.length) return say('No course codes found. Codes look like “WRIT 101”: a subject and a number.');
-  if (items.every(i => i.group === 'um' && i.known && !i.noCredit)) { const n = items.filter(i => pushTaken(i.code)).length; say(`Added ${n} course${n === 1 ? '' : 's'}.`); renderAll(); return; }
+  if (items.every(i => i.group === 'um' && i.known && !i.noCredit)) { const n = items.filter(i => pushTaken(i.code, i)).length; say(`Added ${n} course${n === 1 ? '' : 's'}.`); renderAll(); return; }
   openReview(items);
 }
 async function importFile(input) {
@@ -869,7 +872,7 @@ const wHas = n => n === 3 ? S.taken.length + S.transfer.length > 0 : [S.programs
 function renderWizard() {
   $('wProgChips').innerHTML = myProgs().map(p => chip(p.name, p.id, 'programs', typeNote(p))).join('');
   $('wIntChips').innerHTML = S.interests.map(i => chip(i, i, 'interests')).join('');
-  $('wTakenChips').innerHTML = S.taken.map(c => chip(c, c, 'taken', findCourse(c)?.title)).join('') +
+  $('wTakenChips').innerHTML = S.taken.map(c => chip(c, c, 'taken', (findCourse(c) || GRADC.get(c))?.title)).join('') +
     S.transfer.map(t => chip(t.code || t.title, t.id, 'transfer', t.equiv ? `other school · counts as ${t.equiv}` : 'other school · no UM equivalent')).join('');
   const ideas = [...new Set([...IDEAS, ...S.interests.filter(i => IDEAS.includes(i))])];
   $('wIdeas').innerHTML = ideas.map(i => `<button type="button" data-toggle="${esc(i)}" aria-pressed="${S.interests.includes(i)}">${esc(i)}</button>`).join('');
@@ -1020,6 +1023,9 @@ function planBlocks() {
       const a = gradAnalysis(gp), f = FIT[a.fit];
       B.push({ t: 'h3', text: `${gp.name} (${GRAD_TYPES[gp.type] || 'Graduate'}, ${gp.totalHours} credits)` });
       B.push({ t: 'p', parts: [{ text: `${f.label}. `, bold: true }, { text: f.text + (a.core ? ` The closest UM undergraduate major is ${a.core.major.name}; I have ${a.core.have.length} of about ${a.core.need} of its core courses.` : '') }] });
+      const ov = a.overlap.flatMap(g => g.items);
+      if (ov.length) B.push({ t: 'p', parts: [{ text: 'Where my courses overlap: ', bold: true }, { text: ov.slice(0, 12).join(', ') + (ov.length > 12 ? `, and ${ov.length - 12} more` : '') + '.' }] });
+      if (a.old.length) B.push({ t: 'p', parts: [{ text: `Courses over ${a.olderThan} years old: `, bold: true }, { text: `${a.old.join(', ')}. Ask the program whether these still count.` }] });
       B.push({ t: 'table', caption: 'Estimated timeline', head: ['Stage', 'Time'], rows: gradTimeline(gp, a) });
       if (a.found.length) B.push({ t: 'p', parts: [{ text: 'Foundation courses to consider: ', bold: true }, { text: a.found.slice(0, 6).map(c => `${c.code} ${c.title}`).join('; ') + (a.found.length > 6 ? `; and ${a.found.length - 6} more` : '') }] });
       B.push({ t: 'p', parts: [{ text: 'Official requirements', url: gp.url }] });
@@ -1126,6 +1132,11 @@ $('fLevel').onchange = () => { S.filters.level = $('fLevel').value; save(); rend
 $('moreBtn').onclick = () => { shown += 30; renderSuggestions(); };
 let gqTimer; $('gq').oninput = () => { clearTimeout(gqTimer); gqTimer = setTimeout(() => { gShown = 15; renderGrad(); }, 250); };
 $('gType').onchange = () => { gShown = 15; renderGrad(); };
+$('gYear').value = S.gradYear || '';
+$('gYear').oninput = e => {
+  const v = e.target.value.replace(/\D/g, '').slice(0, 4); if (v !== e.target.value) e.target.value = v;
+  if (v.length === 4 || !v) { S.gradYear = v; if (!gradYearNum()) S.gradYear = ''; save(); renderGrad(); }
+};
 $('gMore').onclick = () => { gShown += 15; renderGrad(); };
 // Job links change only when the student presses the button (or Enter), with a confirmation.
 const locMsg = l => l ? `Job links now search ${l}.` : 'Job links now search everywhere.';
@@ -1164,6 +1175,7 @@ $('importFile').onchange = async e => {
 //   general  — how graduate admissions usually work (knowledge.js), with links to UM's Graduate School.
 const GRAD_TYPES = { masters: 'Master’s', doctoral: 'Doctoral', certificate: 'Graduate certificate', specialist: 'Specialist' };
 const GRAD_LOAD = 9, GRAD_PART = 6, UG_LOAD = 12;   // credits per semester: full-time graduate, part-time graduate, undergraduate
+const anyC = b => byBase.get(b) || GRADC.get(b);
 const gradCourse = code => GRADC.get(normCode(code)) || findCourse(code);
 function indexGrad() {
   GRAD = D.gradPrograms || [];
@@ -1231,6 +1243,40 @@ function areaShares(codes) {
   for (const [k, v] of m) m.set(k, v / (n || 1));
   return m;
 }
+// ---- When courses were taken ----
+// Terms come from an uploaded transcript; otherwise the year the student finished their degree
+// is a lower bound ("at least N years ago").
+const SEASON = { winter: 0.05, spring: 0.35, summer: 0.6, autumn: 0.85, fall: 0.85 };
+const nowYear = () => { const d = new Date(); return d.getFullYear() + d.getMonth() / 12; };
+function termYear(term) { const m = String(term || '').match(/(winter|spring|summer|autumn|fall)?\s*((?:19|20)\d\d)/i); return m ? +m[2] + (m[1] ? SEASON[m[1].toLowerCase()] : 0.5) : null; }
+const gradYearNum = () => { const y = parseInt(S.gradYear, 10); return y >= 1950 && y <= 2100 ? y : null; };
+function courseWhen(base) {
+  const info = (S.cinfo || {})[base];
+  let t = info ? termYear(info.term) : null, label = info && info.term, grade = info && info.grade;
+  if (t == null) { const x = S.transfer.find(x => x.equiv && baseOf(x.equiv) === base && x.term); if (x) { t = termYear(x.term); label = x.term; grade = x.grade; } }
+  if (t != null) return { t, label, grade, exact: true, age: Math.max(0, nowYear() - t) };
+  const gy = gradYearNum();
+  if (gy) return { t: gy, label: gy > nowYear() ? `degree expected ${gy}` : `before ${gy + 1}`, grade, exact: false, age: Math.max(0, nowYear() - gy - 0.5) };
+  return null;
+}
+const yrs = a => a < 1 ? 'under a year' : `${Math.floor(a)} year${Math.floor(a) === 1 ? '' : 's'}`;
+const ageText = w => !w ? '' : w.exact ? `${w.label}, ${w.age < 1 ? 'this past year' : `${yrs(w.age)} ago`}` : w.t > nowYear() ? '' : `at least ${yrs(w.age)} ago`;
+// UM Graduate School rules that apply to a program (knowledge.js → graduate.policy).
+function gradPolicy(gp) {
+  const P = K.graduate && K.graduate.policy; if (!P) return null;
+  const tl = P.timeLimit[gp.type];
+  const years = tl ? (tl.match && tl.match.test(gp.url) ? tl.matchYears : tl.years) : null;
+  const tm = P.transferMax.find(r => r.match ? r.match.test(gp.name) : r.type === gp.type);
+  return { years, tl, transfer: tm ? tm.text : null, accel: P.accelerated.some(re => re.test(gp.name)), url: P.url, rules: P.transferRules };
+}
+// Years after which it's worth asking whether an undergraduate course still counts (general guidance).
+function recencyLimit(gp) {
+  const R = K.graduate && K.graduate.recency; if (!R) return null;
+  const top = [...areaShares([...gp._codes])].sort((a, b) => b[1] - a[1])[0];
+  return top && R.stricterAreas.includes(top[0]) ? R.stricterAskAfter : R.askAfter;
+}
+const stillUndergrad = () => { const gy = gradYearNum(); return gy ? gy >= new Date().getFullYear() : null; };   // null: not known
+const lowGrade = g => /^(B-|C|D|F|P|S|CR|NC|U|W)/i.test(String(g || '').trim());
 function gradAnalysis(gp) {
   const done = takenBases(), plan = plannedBases(), bg = backgroundVec();
   const sim = bg.norm && gp._norm ? (() => { let d = 0; for (const [t, x] of gp._vec) { const y = bg.acc.get(t); if (y) d += x * y; } return d / (gp._norm * bg.norm); })() : 0;
@@ -1240,7 +1286,7 @@ function gradAnalysis(gp) {
   let areaOverlap = 0; for (const [k, v] of pa) areaOverlap += Math.min(v, sa.get(k) || 0);
   const sharedAreas = [...pa.keys()].filter(k => (sa.get(k) || 0) >= 0.1).map(k => K.domains.find(d => d.id === k).name);
   const rel = relatedMajor(gp);
-  let core = null;
+  let core = null, realHave = [];
   if (rel && rel.core.length) {
     let need = 0, have = 0; const haveList = [], missing = [];
     for (const g of rel.core) {
@@ -1252,21 +1298,46 @@ function gradAnalysis(gp) {
     const cr = list => list.reduce((s, b) => s + credNum(byBase.get(b)), 0);
     core = { major: rel.major, own: rel.own, need, have: haveList, missing, haveCr: cr(haveList), missCr: cr(missing), totalCr: cr(haveList) + cr(missing),
       coverage: need ? have / need : 0 };
+    realHave = haveList;
     // The student's own degree: its core counts as done, even if they haven't entered every course.
     if (rel.own) Object.assign(core, { have: [...haveList, ...missing], missing: [], haveCr: core.totalCr, missCr: 0, coverage: 1 });
   }
   // Undergraduate prerequisites the catalog lists for this program's courses (firm).
   // Only courses everyone in the program must take: a prerequisite of an optional elective isn't a foundation.
-  const listed = new Map();
+  const listed = new Map(), met = new Map();
   const requiredCodes = gp.groups.filter(g => /all of the following|complete the following|required/i.test(g.rule) || g.courses.length <= 2)
     .flatMap(g => g.courses.map(x => normCode(x.code)));
   for (const code of new Set(requiredCodes)) {
     const c = gradCourse(code); if (!c || !c.prereq) continue;
     for (const m of c.prereq.matchAll(CODE_RE)) {
       const b = `${m[1]} ${m[2]}`;
-      if (+m[2] < 500 && !done.has(b) && byBase.get(b)) { if (!listed.has(b)) listed.set(b, []); listed.get(b).push(c.code); }
+      if (+m[2] >= 500 || !byBase.get(b)) continue;
+      const into = done.has(b) ? met : listed;
+      if (!into.has(b)) into.set(b, []);
+      if (!into.get(b).includes(c.code)) into.get(b).push(c.code);
     }
   }
+  // Where the student's courses overlap with this program, most direct evidence first.
+  const progBases = new Set([...gp._codes].map(baseOf));
+  const areaSubj = new Set(K.domains.filter(d => sharedAreas.includes(d.name)).flatMap(d => d.subjects));
+  const used = new Set(), groupOf = (key, label, list) => { const items = [...new Set(list)].filter(b => !used.has(b) && anyC(b)); items.forEach(b => used.add(b)); return items.length ? { key, label, items } : null; };
+  const doneList = [...done].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const overlap = [
+    groupOf('direct', 'Courses this program lists that you’ve taken', doneList.filter(b => progBases.has(b))),
+    groupOf('prereq', 'Listed prerequisites you’ve already met', [...met.keys()]),
+    groupOf('core', rel ? `Core courses of ${rel.major.name} you’ve taken` : '', realHave),
+    groupOf('subject', 'Your courses in the same subjects as this program', doneList.filter(b => gp._subjects.has(b.split(' ')[0]))),
+    groupOf('area', 'Your courses in the same broad areas', doneList.filter(b => areaSubj.has(b.split(' ')[0]))),
+  ].filter(Boolean);
+  // How old those courses are.
+  const olderThan = recencyLimit(gp), dated = [], old = [];
+  // Graduate courses are judged by UM’s time limit below, not this general guidance.
+  for (const b of overlap.flatMap(g => g.items).filter(b => anyC(b).level < 500)) { const w = courseWhen(b); if (w) { dated.push(b); if (w.age >= olderThan) old.push(b); } }
+  // Graduate-level courses already taken in this program's subjects: they'd fall under UM's time limit.
+  const pol = gradPolicy(gp);
+  const prior = doneList.filter(b => anyC(b) && anyC(b).level >= 500 && (progBases.has(b) || gp._subjects.has(b.split(' ')[0])))
+    .map(b => { const w = courseWhen(b); const until = w && w.exact && pol && pol.years ? w.t + pol.years : null;
+      return { b, w, until, left: until != null ? until - nowYear() : null, low: w && lowGrade(w.grade) }; });
   // Fit, from the strongest evidence available.
   let fit = 'unknown';
   if (hasBackground()) {
@@ -1282,7 +1353,7 @@ function gradAnalysis(gp) {
   const coreCr = core && gp.type !== 'certificate' ? core.missCr : 0;
   const bridgeHi = Math.max(coreCr, listedCr);
   const bridgeLo = Math.min(bridgeHi, Math.max(listedCr, Math.round(coreCr * 0.3)));
-  return { sim, areaOverlap, sharedAreas, core, listed, fit, found, bridgeLo, bridgeHi, planned: [...plan] };
+  return { sim, areaOverlap, sharedAreas, core, listed, met, fit, found, bridgeLo, bridgeHi, planned: [...plan], coreTaken: realHave.length, overlap, dated, old, olderThan, pol, prior };
 }
 // Interest match for a graduate program: its name, plus its best-matching courses.
 function gradInterest(gp, exp) {
@@ -1311,6 +1382,7 @@ function gradTimeline(gp, a) {
   else if (a.fit === 'builds') rows.push(['Foundation courses', 'Probably few or none, based on your courses. Confirm with the program.']);
   else if (a.fit !== 'unknown') rows.push(['Foundation courses', 'Pathfinder can’t estimate this one from the catalog. Expect some if the field is new to you, and ask the program which courses it expects.']);
   if (lo) rows.push(['The program (catalog)', `${gp.totalHours} credits: about ${range(semesters(lo), semesters(hi), 'semester')} full time (${GRAD_LOAD} credits a semester), or ${range(Math.ceil(lo / GRAD_PART), Math.ceil(hi / GRAD_PART), 'semester')} part time (${GRAD_PART} credits)`]);
+  if (a.pol && a.pol.years) rows.push(['Time limit (UM policy)', `Everything for the ${gp.type === 'certificate' ? 'certificate' : 'degree'}, including transferred and non-degree credits, must be finished within ${a.pol.years} years. Older courses must be recertified.`]);
   if (gp.type === 'doctoral') rows.push(['Research (general)', 'Doctoral programs add research, exams and a dissertation, so they usually take several years beyond the credits. Ask the program for its typical time to degree.']);
   rows.push(['Applying (general)', 'Most programs admit once or twice a year, with deadlines several months ahead. Start about a year before you’d like to begin.']);
   return rows;
@@ -1337,6 +1409,7 @@ function renderGrad() {
   // Re-rendering replaces the list: remember the focused control so it can be restored.
   const act = document.activeElement, inList = act && act.closest && act.closest('#gResults');
   const focusKey = inList ? { plan: act.dataset.plan, gplan: act.dataset.gplan, gopen: act.dataset.gopen, box: act.closest('.gdetail')?.id } : null;
+  if (document.activeElement !== $('gYear')) $('gYear').value = S.gradYear || '';
   const rows = gradRows();
   const bgNote = hasBackground() ? '' : ' Add your undergraduate major and the courses you’ve taken on the left, or upload a transcript, to see how each program fits your background.';
   $('gCount').textContent = `${rows.length} graduate program${rows.length === 1 ? '' : 's'} at UM.${bgNote}`;
@@ -1347,12 +1420,15 @@ function renderGrad() {
     if (ints.hits.length) why.push(`matches <strong>${ints.hits.map(esc).join(', ')}</strong>`);
     if (a.core && a.core.have.length) why.push(`you have ${a.core.have.length} of about ${a.core.need} core courses in ${esc(a.core.major.name)}`);
     else if (a.sharedAreas.length) why.push(`same area as your studies: ${a.sharedAreas.map(esc).join(', ')}`);
+    const ov = a.overlap.filter(g => g.key !== 'area').flatMap(g => g.items);
+    if (ov.length) why.push(`overlaps on ${ov.slice(0, 4).map(b => `<strong>${esc(b)}</strong>`).join(', ')}${ov.length > 4 ? ` and ${ov.length - 4} more` : ''}`);
+    const oldFlag = a.old.length && a.old.length >= a.dated.length / 2;
     const saved = gplan.has(gp.id);
     return `<li class="card gcard">
       <h3>${esc(gp.name)}</h3>
       <p class="meta">${esc(GRAD_TYPES[gp.type] || 'Graduate')} · ${esc(gp.totalHours || '?')} credits</p>
       ${why.length ? `<p class="why"><span class="why-label">Why it fits:</span> ${why.join('; ')}</p>` : ''}
-      <ul class="badges" aria-label="Fit for ${esc(gp.name)}"><li class="badge ${f.cls}">${f.label}</li>${a.listed.size ? `<li class="badge b-amber">${a.listed.size} listed prerequisite${a.listed.size === 1 ? '' : 's'} to take</li>` : ''}</ul>
+      <ul class="badges" aria-label="Fit for ${esc(gp.name)}"><li class="badge ${f.cls}">${f.label}</li>${a.listed.size ? `<li class="badge b-amber">${a.listed.size} listed prerequisite${a.listed.size === 1 ? '' : 's'} to take</li>` : ''}${oldFlag ? `<li class="badge b-amber">Coursework over ${a.olderThan} years old: check</li>` : ''}</ul>
       <div class="card-actions">
         <button type="button" data-gopen="${esc(gp.id)}" aria-expanded="false" aria-controls="gd-${esc(gp.id)}">What would it take?</button>
         <button type="button" class="btn-ghost" data-gplan="${esc(gp.id)}" aria-pressed="${saved}">${saved ? 'In my plan ✓' : 'Save to my plan'}</button>
@@ -1399,8 +1475,39 @@ function gradDetail(gp) {
     cert ? `Consider the <strong>${esc(cert.name)}</strong> (${esc(cert.totalHours)} credits) as a lower-commitment way to start; ask whether its courses can count toward the degree later.` : '',
     'Ask about teaching or research assistantships, which can cover tuition and pay a stipend in many programs.',
   ].filter(Boolean);
+  // Where it overlaps: each course with when it was taken, and a flag if it's old for this field.
+  const oldSet = new Set(a.old);
+  const courseLi = b => { const c = anyC(b), w = courseWhen(b), at = ageText(w);
+    const extra = a.met.has(b) ? `prerequisite for ${a.met.get(b).map(esc).join(', ')}` : '';
+    return `<li><strong>${esc(c.code)}</strong> ${esc(c.title)}<span class="k">${[extra, at ? esc(at) : ''].filter(Boolean).map(x => ` · ${x}`).join('')}</span>${oldSet.has(b) ? ` <span class="badge b-amber">Over ${a.olderThan} years: check</span>` : ''}${a.prior.some(p => p.b === b && p.left != null && p.left <= 0) ? ` <span class="badge b-amber">Past UM’s ${a.pol.years}-year limit</span>` : ''}</li>`; };
+  const ovHtml = a.fit === 'unknown' ? '' : a.overlap.length
+    ? `<dl class="goverlap">${a.overlap.map(g => `<dt>${esc(g.label)}</dt><dd><ul>${g.items.slice(0, 10).map(courseLi).join('')}${g.items.length > 10 ? `<li class="k">…and ${g.items.length - 10} more</li>` : ''}</ul></dd>`).join('')}</dl>`
+      + (a.core && a.core.own && a.core.missing.length === 0 && a.core.have.length > a.coreTaken ? `<p class="hint">Your degree in ${esc(a.core.major.name)} also counts for the core courses you haven’t entered.</p>` : '')
+    : `<p>${takenCodes().length ? 'None of the courses you’ve entered are in this program’s subjects or areas.' : 'The fit comes from your major’s requirements. Add the courses you’ve taken, or upload a transcript, to see exactly where you overlap.'}</p>`;
+  // Course dates and UM time limits.
+  const dates = [];
+  if (a.fit !== 'unknown') {
+    if (!a.dated.length && a.overlap.length) dates.push('Pathfinder doesn’t know when you took these courses. Upload a transcript, or enter the year you finished your bachelor’s above, to check whether any are old enough to matter.');
+    if (a.old.length) dates.push(`<strong>${a.old.length} of your overlapping course${a.old.length === 1 ? ' is' : 's are'} over ${a.olderThan} years old</strong> (${a.old.slice(0, 5).map(b => esc(anyC(b).code)).join(', ')}${a.old.length > 5 ? '…' : ''}). ${esc(K.graduate.recency.text)} Ask the program whether these still count. <span class="k">(general guidance)</span>`);
+    const gy = gradYearNum();
+    if (a.core && a.core.own && gy && nowYear() - gy >= a.olderThan) dates.push(`Your bachelor’s is from ${gy}. Programs that expect recent preparation may ask for a refresher course or evidence of recent work in the field, such as a job, research or a recent class. <span class="k">(general guidance)</span>`);
+    else if (!a.old.length && a.dated.length) dates.push(`Your overlapping courses are all within ${a.olderThan} years, so their age is unlikely to be an issue. Programs set their own rules, so confirm with them. <span class="k">(general guidance)</span>`);
+  }
+  for (const p of a.prior) {
+    const c = anyC(p.b);
+    if (p.low) dates.push(`<strong>${esc(c.code)}</strong> (grade ${esc(p.w.grade)}): graduate credit only transfers with a B or better, so this course wouldn’t count. <span class="k">(UM policy)</span>`);
+    else if (p.until == null) dates.push(`<strong>${esc(c.code)}</strong> is a graduate course. It could count only within ${a.pol && a.pol.years ? `the ${a.pol.years}-year` : 'UM’s'} time limit; upload a transcript so Pathfinder can check its date. <span class="k">(UM policy)</span>`);
+    else if (p.left <= 0) dates.push(`<strong>${esc(c.code)}</strong> (${esc(p.w.label)}) is older than the ${a.pol.years}-year time limit. It would need to be recertified for currency of knowledge, or retaken, to count. <span class="k">(UM policy)</span>`);
+    else dates.push(`<strong>${esc(c.code)}</strong> (${esc(p.w.label)}) could count if you finish this ${gp.type === 'certificate' ? 'certificate' : 'degree'} within the ${a.pol.years}-year limit, by about ${Math.floor(p.until)}: about ${yrs(p.left)} from now. Ask the program whether it applies. <span class="k">(UM policy)</span>`);
+  }
+  // (The time limit itself is in the timeline table above.)
+  if (a.pol && a.pol.transfer) dates.push(`Graduate credits from another school or an earlier program: ${esc(a.pol.transfer)}. ${esc(a.pol.rules)} <span class="k">(UM policy)</span>`);
+  if (a.pol && a.pol.accel && stillUndergrad() !== false) dates.push(`<strong>Accelerated master’s.</strong> ${stillUndergrad() ? 'As a UM undergraduate' : 'If you’re still a UM undergraduate'}, you may be able to start graduate courses in your fourth year (usually after 105 credits) and count a limited number, usually up to 9 credits, toward both degrees. Ask the program. <span class="k">(UM policy)</span>`);
+  const datesHtml = dates.length ? `<h4>Course dates and time limits</h4><ul class="gdates">${dates.map(d => `<li>${d}</li>`).join('')}</ul>
+    <p class="hint"><a href="${esc(a.pol ? a.pol.url : 'https://catalog.umt.edu/graduate/school-policies/')}" target="_blank" rel="noopener">UM Graduate School policies<span class="sr-only"> (opens in new tab)</span></a></p>` : '';
   return `<h4>How it fits your background <span class="badge ${f.cls}">${f.label}</span></h4>
     <p>${f.text} ${a.fit !== 'unknown' ? fitText : ''}</p>
+    ${a.fit !== 'unknown' ? `<h4>Where your background overlaps</h4>${ovHtml}` : ''}
     <h4>The program <span class="k">(from the catalog)</span></h4>
     <ul class="gstruct">${struct}</ul>
     ${gp._culminating.length ? `<p>Includes: ${gp._culminating.map(esc).join(', ')}.</p>` : ''}
@@ -1410,6 +1517,7 @@ function gradDetail(gp) {
     <h4>A realistic timeline</h4>
     <table class="gtime"><caption class="sr-only">Estimated time for ${esc(gp.name)}</caption><thead><tr><th scope="col">Stage</th><th scope="col">Time</th></tr></thead>
       <tbody>${gradTimeline(gp, a).map(([s, t]) => `<tr><th scope="row">${esc(s)}</th><td>${esc(t)}</td></tr>`).join('')}</tbody></table>
+    ${datesHtml}
     ${a.fit === 'change' ? `<div class="callout"><h5>Changing fields: what to expect</h5><ul>${(K.graduate?.fieldChange || []).map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>` : ''}
     <h4>What you can do now</h4>
     <ol class="gsteps">${steps.map(s => `<li>${s}</li>`).join('')}</ol>
